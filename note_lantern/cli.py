@@ -48,20 +48,20 @@ RISKY_PLACES = [
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="note-lantern",
-        description="Keep a private, read-only Markdown copy of Apple Notes that terminal AI tools can read.",
+        description="Keep a private, read-only Markdown copy of your Apple Notes that terminal AI tools can read.",
     )
     sub = parser.add_subparsers(dest="command", required=True, metavar="command")
 
-    p_setup = sub.add_parser("setup", help="Choose the folder and timing, copy every note, start the background copy.")
+    p_setup = sub.add_parser("setup", help="Choose the folder and timing, copy every Apple Note, start the background copy.")
     p_setup.add_argument("--folder", type=Path, help="Where the copy goes. Default: %s." % _show(DEFAULT_FOLDER))
     p_setup.add_argument("--every", type=int, help="Seconds between checks, %d to %d. Default: %d." % (MIN_EVERY, MAX_EVERY, DEFAULT_EVERY))
     p_setup.add_argument("--yes", action="store_true", help="Ask no questions. Use the given or default values.")
     p_setup.add_argument("--any-folder", action="store_true", help="Allow a cloud, Desktop, Documents or git folder anyway.")
 
     sub.add_parser("status", help="Show whether the copy is up to date.")
-    p_sync = sub.add_parser("sync", help="Copy changed notes once. The background copy runs this.")
+    p_sync = sub.add_parser("sync", help="Copy changed Apple Notes once. The background copy runs this.")
     p_sync.add_argument("--full", action="store_true", help="Rewrite every note.")
-    sub.add_parser("stop", help="Stop the background copy and keep the copied notes.")
+    sub.add_parser("stop", help="Stop the background copy and keep the copied Apple Notes.")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
@@ -126,8 +126,8 @@ def setup(args) -> int:
     os.chmod(folder, DIR_MODE)
     save_settings({"folder": str(folder), "every": every})
 
-    print("\nCopying your notes into %s." % _show(folder))
-    print("This can take a minute or two the first time. Later checks copy only changed notes.")
+    print("\nCopying your Apple Notes into %s." % _show(folder))
+    print("This can take a minute or two the first time. Later checks copy only changed Apple Notes.")
     print("If macOS asks to let Terminal control Notes, click Allow.\n")
     result = sync(NotesApp(), folder, STATE)
     if result == "error":
@@ -137,9 +137,9 @@ def setup(args) -> int:
 
     install_agent(every)
     count = len(State.load(STATE).notes)
-    print("Done. %s notes copied. Note Lantern checks for changes every %d seconds." % (f"{count:,}", every))
+    print("Done. %s Apple Notes copied. Note Lantern checks for changes every %d seconds." % (f"{count:,}", every))
     print("If macOS asks to let python3 control Notes, click Allow. That is the background copy.\n")
-    print("Let a terminal AI read your notes by starting it in the copy folder:")
+    print("Let a terminal AI read your Apple Notes by starting it in the copy folder:")
     for tool in ("claude", "codex", "gemini"):
         print("  cd %s && %s" % (_quote(folder), tool))
     print("\nCheck on it any time: %s status" % _quote(PROGRAM))
@@ -155,7 +155,7 @@ def folder_problem(folder: Path, current: Optional[Path]) -> Optional[str]:
             return why
     for parent in [folder, *folder.parents]:
         if (parent / ".git").exists():
-            return "it is inside a git project, so the notes could be committed and pushed by accident"
+            return "it is inside a git project, so your Apple Notes could be committed and pushed by accident"
     if folder.exists() and folder != current:
         if not folder.is_dir():
             return "it is a file, not a folder"
@@ -191,7 +191,7 @@ def stop() -> int:
     settings = load_settings()
     print("The background copy is stopped. Nothing was deleted.")
     if settings:
-        print("Your copied notes are still in %s. Drag that folder to the Trash if you no longer want them." % _show(Path(settings["folder"])))
+        print("Your copied Apple Notes are still in %s. Drag that folder to the Trash if you no longer want them." % _show(Path(settings["folder"])))
     print("Run setup again to start it back up.")
     return 0
 
@@ -214,7 +214,7 @@ def status() -> int:
     for line in problems:
         print("  " + line)
     print("  Copy folder: %s" % _show(Path(settings["folder"])))
-    print("  Notes copied: %s" % f"{len(state.notes):,}")
+    print("  Apple Notes copied: %s" % f"{len(state.notes):,}")
     print("  Last copy: %s" % _ago(state.last_sync))
     print("  Checks every %d seconds" % settings["every"])
     print("  Log: %s" % _show(LOG))
