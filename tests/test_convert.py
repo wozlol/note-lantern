@@ -1,6 +1,6 @@
 import unittest
 
-from apple_notes_sync.convert import html_to_markdown
+from note_lantern.convert import html_to_markdown
 
 
 class ConvertTest(unittest.TestCase):
@@ -74,6 +74,21 @@ class ConvertTest(unittest.TestCase):
     def test_empty(self):
         self.check("", "")
 
+
+    def test_table_inside_object_is_kept(self):
+        html = (
+            '<div><h1>T</h1></div><div><object><table><tbody>'
+            '<tr><td><div><b>Function</b></div></td><td><div>Pin</div></td></tr>'
+            '<tr><td><div>MIDI</div></td><td><div>4</div></td></tr>'
+            '</tbody></table></object><br></div><div>after</div>'
+        )
+        self.assertEqual(
+            html_to_markdown(html),
+            "# T\n\n| **Function** | Pin |\n|---|---|\n| MIDI | 4 |\n\nafter\n",
+        )
+
+    def test_empty_object_is_still_an_attachment(self):
+        self.assertEqual(html_to_markdown("<div>a <object></object> b</div>"), "a [attachment] b\n")
 
 if __name__ == "__main__":
     unittest.main()

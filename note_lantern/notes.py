@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
-log = logging.getLogger("apple_notes_sync")
+log = logging.getLogger("note_lantern")
 
 SCRIPTS = Path(__file__).parent / "scripts"
 RECORD_SEP = "\x1e"
@@ -66,7 +66,7 @@ class NotesApp:
         """Yield (note id, HTML body) for the wanted notes, range by range.
 
         Notes rejects a range whose reply is too big (-1741), so a failing range
-        is split in half until single notes; a single note that still fails
+        is split in half until single notes. A single note that still fails
         falls back to its plain text. Notes that can't be read at all are left
         out, and the caller retries them later.
         """
@@ -85,7 +85,7 @@ class NotesApp:
                 yield from self._range(folder, folder_id, start, mid, wanted)
                 yield from self._range(folder, folder_id, mid + 1, end, wanted)
                 return
-            log.warning("body of note %d in %s failed (%s); using plain text", start, folder_id, exc)
+            log.warning("body of note %d in %s failed (%s), using plain text", start, folder_id, exc)
             try:
                 out = _osascript([str(SCRIPTS / "bodies.applescript"), folder_id, str(start), str(end), "plaintext"])
             except NotesError as exc2:

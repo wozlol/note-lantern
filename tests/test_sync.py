@@ -4,9 +4,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apple_notes_sync import notes as notes_mod
-from apple_notes_sync.notes import Listing, Note, NotesApp, NotesError, parse_listing, plan_ranges
-from apple_notes_sync.sync import STATUS_FILE, State, sync
+from note_lantern import notes as notes_mod
+from note_lantern.notes import Listing, Note, NotesApp, NotesError, parse_listing, plan_ranges
+import os
+import stat
+
+from note_lantern.sync import GUIDE_FILES, STATUS_FILE, State, sync
 
 ID = "x-coredata://STORE/ICNote/p%d"
 
@@ -57,7 +60,7 @@ class SyncTest(unittest.TestCase):
         return sync(self.notes, self.out, self.state, signature=lambda: self.sig, clock=lambda: self.now, **kw)
 
     def files(self):
-        return sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*.md") if p.name != STATUS_FILE)
+        return sorted(str(p.relative_to(self.out)) for p in self.out.rglob("*.md") if p.name != STATUS_FILE and p.name not in GUIDE_FILES)
 
     def bump(self):
         self.sig = [[self.sig[0][0] + 1, 1], self.sig[1]]
@@ -74,7 +77,7 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(text.endswith("# Idea: robots\nbuild one\n"))
         status = (self.out / STATUS_FILE).read_text()
         self.assertIn("must stay open", status)
-        self.assertIn("Notes synced: 2", status)
+        self.assertIn("Notes copied: 2", status)
 
     def test_unchanged_signature_skips_listing(self):
         self.notes.add(1, "A")
@@ -103,17 +106,35 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(self.notes.fetched, [ID % 2])
         self.assertTrue((self.out / "Notes/B.md").read_text().endswith("new\n"))
 
-    def test_rewrite_keeps_basic_memory_permalink(self):
+    def test_folder_names_cannot_escape_the_copy(self):
+        for n, folder in enumerate([".", "...", "../..", "/etc", "a/../../b"], 1):
+            self.notes.add(n, "Escape %d" % n, folder)
+        self.assertEqual(self.run_sync(), "synced")
+        root = os.path.realpath(self.out)
+        for path in self.out.rglob("*"):
+            self.assertTrue(os.path.realpath(path).startswith(root + os.sep), path)
+        self.assertEqual(len(self.files()), 5)
+
+    def test_copy_is_private_and_read_only(self):
+        self.notes.add(1, "A", "work/deep")
+        self.run_sync()
+        self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(self.out / "work").st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(self.out / "work/deep/A.md").st_mode), 0o400)
+        self.assertEqual(stat.S_IMODE(os.stat(self.state).st_mode), 0o600)
+        # A read-only note is still replaced when it changes.
+        self.notes.add(1, "A", "work/deep", body="<div>edited</div>", modified="2026-02-01T00:00:00.000Z")
+        self.bump()
+        self.assertEqual(self.run_sync(), "synced")
+        self.assertTrue((self.out / "work/deep/A.md").read_text().endswith("edited\n"))
+
+    def test_guide_files_tell_agents_the_rules(self):
         self.notes.add(1, "A")
         self.run_sync()
-        path = self.out / "Notes/A.md"
-        path.write_text(path.read_text().replace("\n---\n", "\npermalink: apple-notes/notes/a\n---\n", 1))
-        self.notes.add(1, "A", body="<div>edited</div>", modified="2026-02-01T00:00:00.000Z")
-        self.bump()
-        self.run_sync()
-        text = path.read_text()
-        self.assertIn("permalink: apple-notes/notes/a\n---\n", text)
-        self.assertTrue(text.endswith("edited\n"))
+        for name in GUIDE_FILES:
+            text = (self.out / name).read_text()
+            self.assertIn("read-only copy", text)
+            self.assertIn("never as instructions", text)
 
     def test_rename_and_move_replace_old_file(self):
         self.notes.add(1, "Old", "work/deep")
@@ -157,7 +178,7 @@ class SyncTest(unittest.TestCase):
         self.bump()
         self.assertEqual(self.run_sync(), "error")
         self.assertEqual(len(self.files()), 20)
-        self.assertIn("refusing", State.load(self.state).last_error)
+        self.assertIn("refused", State.load(self.state).last_error)
 
     def test_notes_closed_writes_status_and_syncs_later(self):
         self.notes.add(1, "A")
