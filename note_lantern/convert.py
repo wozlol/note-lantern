@@ -3,7 +3,7 @@
 Apple Notes writes one <div> per line, <div><br></div> for a blank line,
 <h1>-<h3> for headings, <ul class="Apple-dash-list">/<ol> for lists (nested
 lists sit directly inside their parent list), <b>/<i>/<u>/<strike>, <tt> for
-monospace, <table> for tables, and embeds images as data: URIs.
+monospace, <object><table> for tables, and embeds images as data: URIs.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def _merge_runs(node: Node) -> None:
 
 
 def _blocks(children) -> List[str]:
-    """Render a run of siblings as lines; inline runs become lines, blocks recurse."""
+    """Render a run of siblings as lines. Inline runs become lines, blocks recurse."""
     lines: List[str] = []
     buf: List[str] = []
 
@@ -111,7 +111,7 @@ def _blocks(children) -> List[str]:
             if "\n" in child and not child.strip():
                 continue
             buf.append(_text(child))
-        elif child.tag in BLOCK_TAGS:
+        elif child.tag in BLOCK_TAGS or (child.tag == "object" and _has_block(child)):
             if buf and not "".join(buf).strip():
                 buf.clear()
             flush()
@@ -122,8 +122,15 @@ def _blocks(children) -> List[str]:
     return lines
 
 
+def _has_block(node: Node) -> bool:
+    """Notes wraps each table in <object>. Such an object is content, not an attachment."""
+    return any(isinstance(c, Node) and (c.tag in BLOCK_TAGS or _has_block(c)) for c in node.children)
+
+
 def _block(node: Node) -> List[str]:
     tag = node.tag
+    if tag == "object":
+        return _blocks(node.children)
     if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
         text = " ".join(line.strip() for line in _blocks(node.children) if line.strip())
         text = _unwrap(text, "**")
