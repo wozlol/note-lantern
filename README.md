@@ -49,6 +49,14 @@ macOS asks twice for permission to control Notes, once for Terminal and once for
 
 If your Mac asks to install the command line developer tools, click Install and run the line again. They provide `git` and Python, and they come from Apple.
 
+### Install With Homebrew
+
+```sh
+brew install wozlol/tap/note-lantern && note-lantern setup
+```
+
+`brew upgrade note-lantern` updates it, and the background copy keeps running.
+
 ### Let Your AI Install It
 
 If you already use Claude Code, Codex or Gemini CLI, you can paste this to it instead:
@@ -150,6 +158,22 @@ Two things to know:
 - **It is a one-way copy.** To change an Apple Note, edit it in Apple Notes. Changes there reach the copy within one check.
 - **Mac only.** Apple Notes can only be read on a Mac. Other computers can read the copy over SSH.
 
+## Note Lantern and memo
+
+[memo](https://github.com/antoniorodr/memo) is a command line tool for Apple Notes and Apple Reminders. The two tools do different jobs.
+
+| Note Lantern | memo |
+|---|---|
+| Keeps a Markdown copy of every Apple Note on disk and updates it in the background | Asks Apple Notes each time you run it |
+| Searches finish in a second, because an AI tool or `grep` reads plain files | Each search goes through Apple's scripting, which reads Apple Notes one at a time |
+| Copies only the Apple Notes that changed | Exports to the Desktop on demand |
+| Read-only. Nothing that uses it can edit or delete an Apple Note | Adds, edits, deletes and moves Apple Notes and removes folders |
+| Puts guide files for Claude Code, Codex and Gemini CLI in the copy folder | Opens Apple Notes in your `$EDITOR` and offers fuzzy search in a menu |
+| Works over SSH with no app on the other computer | Also handles Apple Reminders |
+| Needs only the Python that ships with macOS | Needs Python 3.13 or newer |
+
+**They work well together.** If you also want to write or change Apple Notes from Terminal, use memo for that and Note Lantern for fast search. An edit made with memo reaches the Note Lantern copy within one check.
+
 ## Update
 
 ```sh
@@ -160,6 +184,12 @@ git -C ~/.note-lantern pull
 
 ```sh
 ~/.note-lantern/note-lantern stop && rm -rf ~/.note-lantern ~/Library/Application\ Support/Note\ Lantern
+```
+
+With Homebrew:
+
+```sh
+note-lantern stop && brew uninstall note-lantern && rm -rf ~/Library/Application\ Support/Note\ Lantern
 ```
 
 Then drag your copy folder to the Trash. Your Apple Notes are not affected.

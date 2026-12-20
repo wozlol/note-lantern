@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import plistlib
 import subprocess
 import sys
@@ -24,6 +25,11 @@ STATE = SUPPORT / "state.json"
 PLIST = HOME / "Library/LaunchAgents" / (LABEL + ".plist")
 LOG = HOME / "Library/Logs/Note Lantern.log"
 PROGRAM = Path(__file__).resolve().parent.parent / "note-lantern"
+# A Homebrew install lives in a folder named for its version, which an upgrade deletes.
+# The background copy runs from Homebrew's opt link instead, which always points at the current version.
+_brew = re.match(r"^(.*)/Cellar/([^/]+)/[^/]+/(.*)$", str(PROGRAM))
+if _brew and Path(_brew.group(1), "opt", _brew.group(2), _brew.group(3)).exists():
+    PROGRAM = Path(_brew.group(1), "opt", _brew.group(2), _brew.group(3))
 PYTHON = "/usr/bin/python3"
 
 DEFAULT_FOLDER = HOME / "apple-notes-copy"
