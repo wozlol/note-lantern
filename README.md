@@ -52,8 +52,13 @@ If your Mac asks to install the command line developer tools, click Install and 
 ### Install With Homebrew
 
 ```sh
-brew install wozlol/tap/note-lantern && note-lantern setup
+brew tap wozlol/tap
+brew trust wozlol/tap
+brew install wozlol/tap/note-lantern
+note-lantern setup
 ```
+
+The trust line is needed on Homebrew 7 and newer, once.
 
 `brew upgrade note-lantern` updates it, and the background copy keeps running.
 
