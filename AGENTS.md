@@ -16,7 +16,7 @@ git clone https://github.com/wozlol/note-lantern.git ~/.note-lantern
 ~/.note-lantern/note-lantern setup --yes --folder ~/apple-notes-copy --every 15
 ```
 
-Use the folder and number of seconds the user asked for. Seconds must be 5 to 3600. If setup refuses a folder, tell the user the reason it printed and ask for another folder.
+Use the folder and number of seconds the user asked for. `--every` is the seconds with no typing before a copy, 5 to 3600. If setup refuses a folder, tell the user the reason it printed and ask for another folder.
 
 ## Check
 

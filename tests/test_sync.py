@@ -18,9 +18,12 @@ class FakeNotes:
     def __init__(self):
         self.is_running = True
         self.notes = {}  # id -> (Note, html)
-        self.listings = 0
+        self.listings = 0  # database reads
+        self.orders = 0  # note lists asked of Notes
         self.fetched = []
         self.fail_listing = False
+        self.idle = 100.0
+        self.on_body = None
 
     def add(self, n, title, folder="Notes", body=None, modified="2026-01-01T00:00:00.000Z", locked=False):
         note = Note(ID % n, title, folder, "2025-01-01T00:00:00.000Z", modified, locked)
@@ -29,10 +32,26 @@ class FakeNotes:
     def running(self):
         return self.is_running
 
-    def listing(self):
+    def idle_seconds(self):
+        return self.idle
+
+    def catalog(self):
         if self.fail_listing:
             raise NotesError("boom")
         self.listings += 1
+        return self._listing()
+
+    def listing(self):
+        self.orders += 1
+        return self._listing()
+
+    def body(self, note_id):
+        self.fetched.append(note_id)
+        if self.on_body:
+            self.on_body(note_id)
+        return self.notes[note_id][1] if note_id in self.notes else None
+
+    def _listing(self):
         listing = Listing()
         for note, _ in self.notes.values():
             listing.notes[note.id] = note
@@ -222,12 +241,54 @@ class SyncTest(unittest.TestCase):
 
     def test_missing_body_marks_incomplete(self):
         self.notes.add(1, "A")
-        self.notes.bodies = lambda listing, ids: []
+        self.notes.body = lambda note_id: None
         self.assertEqual(self.run_sync(), "synced")
         state = State.load(self.state)
         self.assertFalse(state.ok)
         self.assertNotIn(ID % 1, state.notes)
 
+
+    def test_waits_for_a_pause_in_typing(self):
+        self.notes.add(1, "A")
+        self.notes.idle = 3
+        self.assertEqual(self.run_sync(quiet=15), "typing")
+        self.assertEqual((self.notes.listings, self.notes.fetched), (0, []))
+        self.notes.idle = 16
+        self.assertEqual(self.run_sync(quiet=15), "synced")
+        self.assertEqual(self.files(), ["Notes/A.md"])
+
+    def test_typing_stops_the_copy_and_the_next_pause_finishes(self):
+        for n in range(1, 4):
+            self.notes.add(n, "N%d" % n)
+        clock = [0.0]
+
+        def slow_body(note_id):
+            clock[0] += 1
+            if note_id == ID % 1:
+                self.notes.idle = 0.2  # a key press during the first fetch
+
+        self.notes.on_body = slow_body
+        with mock.patch("note_lantern.sync.time.monotonic", lambda: clock[0]):
+            self.assertEqual(self.run_sync(quiet=15), "typing")
+        self.assertEqual(self.notes.fetched, [ID % 1])
+        self.assertEqual(self.files(), ["Notes/N1.md"])
+        self.notes.idle = 20
+        self.notes.on_body = None
+        self.assertEqual(self.run_sync(quiet=15), "synced")
+        self.assertEqual(self.notes.fetched, [ID % 1, ID % 2, ID % 3])
+        self.assertEqual(len(self.files()), 3)
+
+    def test_small_changes_never_ask_notes_for_its_list(self):
+        self.notes.add(1, "A")
+        self.run_sync()
+        self.assertEqual(self.notes.orders, 0)
+
+    def test_big_batches_go_by_ranges(self):
+        for n in range(1, 40):
+            self.notes.add(n, "N%d" % n)
+        self.notes.body = lambda note_id: self.fail("fetched one at a time")
+        self.assertEqual(self.run_sync(), "synced")
+        self.assertEqual((self.notes.orders, len(self.files())), (1, 39))
 
     def test_lost_state_adopts_existing_files(self):
         self.notes.add(1, "A")
@@ -307,7 +368,7 @@ class ListingTest(unittest.TestCase):
             [("f", 1, 3), ("f", 40, 40), ("f", 100, 101), ("f", 250, 250)],
         )
         every = {"n%d" % i for i in range(1, 251)}
-        self.assertEqual(plan_ranges(listing, every), [("f", 1, 100), ("f", 101, 200), ("f", 201, 250)])
+        self.assertEqual(plan_ranges(listing, every), [("f", s, min(s + notes_mod.RANGE_CHUNK - 1, 250)) for s in range(1, 251, notes_mod.RANGE_CHUNK)])
 
 
 if __name__ == "__main__":

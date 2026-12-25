@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
@@ -30,10 +31,13 @@ DIR_MODE = 0o700
 NOTE_MODE = 0o400
 PRIVATE_MODE = 0o600
 MAX_PASSES = 3
+# Up to this many changed notes are fetched one at a time, checking for typing
+# between notes. More (a first copy or a big iCloud catch-up) go by ranges,
+# which need Notes' own list for each folder's note order.
+BY_ID_MAX = 25
 ERROR_RETRY = dt.timedelta(minutes=5)
-# Notes can hold a change in memory for minutes before writing its database
-# (seen with a scripted delete), so even an unchanged database gets a real
-# check this often.
+# Even an unchanged database gets a real check this often. It reads only the
+# database, so it costs Notes nothing.
 RECHECK = dt.timedelta(minutes=5)
 # Refuse to delete more than this share of known notes in one pass (when more
 # than MASS_DELETE_MIN would go): Notes returning an empty or partial account
@@ -87,26 +91,35 @@ class SyncError(RuntimeError):
     pass
 
 
+class Typing(Exception):
+    """The user typed or clicked, so the copy stops and Notes is left alone."""
+
+
 def sync(
     notes,
     out: Path,
     state_path: Path,
     *,
     full: bool = False,
+    quiet: float = 0,
     signature: Callable[[], list] = db_signature,
     clock: Callable[[], dt.datetime] = utc_now,
 ) -> str:
-    """Run one sync. Returns what happened: locked, unchanged, notes-closed, synced, or error."""
+    """Run one sync. Returns what happened: locked, unchanged, notes-closed, typing, synced, or error.
+
+    Notes is asked for nothing until no key, click or pointer move for `quiet`
+    seconds. Any input during the copy stops it before the next request to Notes.
+    """
     _make_dirs(state_path.parent)
     with open(str(state_path) + ".lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return "locked"
-        return _sync_locked(notes, out, state_path, full, signature, clock)
+        return _sync_locked(notes, out, state_path, full, quiet, signature, clock)
 
 
-def _sync_locked(notes, out, state_path, full, signature, clock) -> str:
+def _sync_locked(notes, out, state_path, full, quiet, signature, clock) -> str:
     state = State.load(state_path)
     sig = signature()
     running = notes.running()
@@ -130,9 +143,24 @@ def _sync_locked(notes, out, state_path, full, signature, clock) -> str:
         return "notes-closed"
 
     state.notes_running = True
+    if quiet and notes.idle_seconds() < quiet:
+        # Don't record the signature: the next run after a pause must sync.
+        return "typing"
+    started = last = time.monotonic()
+
+    def check_typing() -> None:
+        # Reading the idle time takes about 10 ms, so look at most four times a second.
+        nonlocal last
+        now = time.monotonic()
+        if not quiet or now - last < 0.25:
+            return
+        last = now
+        if notes.idle_seconds() < now - started:
+            raise Typing()
+
     try:
         for _ in range(MAX_PASSES):
-            complete = _sync_pass(notes, out, state, full)
+            complete = _sync_pass(notes, out, state, full, check_typing)
             full = False
             state.signature = sig
             state.ok = complete
@@ -148,6 +176,12 @@ def _sync_locked(notes, out, state_path, full, signature, clock) -> str:
             if new_sig == sig:
                 break
             sig = new_sig
+    except Typing:
+        # Keep the notes copied so far. The old signature stays, so the next
+        # pause finishes the rest.
+        log.info("stopped for typing, the rest follows the next pause")
+        _finish(out, state, state_path)
+        return "typing"
     except (NotesError, SyncError) as exc:
         log.error("sync failed: %s", exc)
         # Recording the signature makes the next attempt wait for a database
@@ -162,8 +196,8 @@ def _sync_locked(notes, out, state_path, full, signature, clock) -> str:
     return "synced"
 
 
-def _sync_pass(notes, out: Path, state: State, full: bool) -> bool:
-    listing: Listing = notes.listing()
+def _sync_pass(notes, out: Path, state: State, full: bool, check_typing: Callable[[], None] = lambda: None) -> bool:
+    listing: Listing = notes.catalog()
     current = listing.notes
     known = state.notes
 
@@ -209,10 +243,21 @@ def _sync_pass(notes, out: Path, state: State, full: bool) -> bool:
     for note_id in changed:
         if current[note_id].locked:
             apply(note_id, None)
-    # Bodies stream in range by range. Write each as it arrives.
-    for note_id, html in notes.bodies(listing, [i for i in changed if not current[i].locked]):
-        if note_id in pending:
-            apply(note_id, html)
+    wanted = [i for i in changed if not current[i].locked]
+    if len(wanted) <= BY_ID_MAX:
+        for note_id in wanted:
+            check_typing()
+            html = notes.body(note_id)
+            if html is not None:
+                apply(note_id, html)
+    elif wanted:
+        check_typing()
+        order = notes.listing()
+        # Bodies stream in range by range. Write each as it arrives.
+        for note_id, html in notes.bodies(order, wanted):
+            if note_id in pending:
+                apply(note_id, html)
+            check_typing()
 
     missing = pending
     if written or moved or vanished or missing:

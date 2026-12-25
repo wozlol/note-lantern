@@ -1,6 +1,6 @@
 # Note Lantern
 
-**Let Claude Code, Codex, Gemini CLI and other terminal AI tools read and search your Apple Notes.** Note Lantern keeps a private, read-only copy of every Apple Note as a plain Markdown file on your Mac and updates it in the background every few seconds. You keep writing in Apple Notes on your Mac, iPhone and iPad exactly as you do today. Your AI gets a folder it can search in a second.
+**Let Claude Code, Codex, Gemini CLI and other terminal AI tools read and search your Apple Notes.** Note Lantern keeps a private, read-only copy of every Apple Note as a plain Markdown file on your Mac and updates it in the background whenever you pause typing. You keep writing in Apple Notes on your Mac, iPhone and iPad exactly as you do today. Your AI gets a folder it can search in a second.
 
 Free, open source, MIT license. It has no dependencies, no account, no subscription and no network code. It never changes, adds or deletes an Apple Note.
 
@@ -41,7 +41,7 @@ git clone https://github.com/wozlol/note-lantern.git ~/.note-lantern && ~/.note-
 Setup asks two questions. Press Return to accept each suggestion.
 
 1. **Where Should the Copy Go?** The suggestion is `~/apple-notes-copy`, a folder in your home folder.
-2. **How Many Seconds Between Checks?** The suggestion is 15. Any number from 5 to 3600 works.
+2. **How Many Seconds With No Typing Before a Copy?** The suggestion is 15. Any number from 5 to 3600 works. Each key press or click starts the count again.
 
 Then it copies every Apple Note. The first copy took 45 seconds for 2,249 Apple Notes on an Apple silicon Mac. Later checks copy only the Apple Notes that changed.
 
@@ -66,7 +66,7 @@ The trust line is needed on Homebrew 7 and newer, once.
 
 If you already use Claude Code, Codex or Gemini CLI, you can paste this to it instead:
 
-> Install Note Lantern from https://github.com/wozlol/note-lantern by following its AGENTS.md. Put the copy in ~/apple-notes-copy and check every 15 seconds.
+> Install Note Lantern from https://github.com/wozlol/note-lantern by following its AGENTS.md. Put the copy in ~/apple-notes-copy and copy after 15 seconds with no typing.
 
 The AI still needs you to click Allow when macOS asks.
 
@@ -129,12 +129,13 @@ To reach your Mac from another computer, a phone or a handheld, turn on Remote L
 | `~/.note-lantern/note-lantern stop` | Stops the background copy and keeps the copied Apple Notes |
 | `~/.note-lantern/note-lantern sync` | Copies changed Apple Notes once |
 
-Setup also takes options, for scripts and AI tools: `--folder PATH`, `--every SECONDS` (5 to 3600) and `--yes` to skip the questions.
+Setup also takes options, for scripts and AI tools: `--folder PATH`, `--every SECONDS` (seconds with no typing, 5 to 3600) and `--yes` to skip the questions.
 
 ## How It Stays Light
 
-- Each check looks only at the size and time of the Apple Notes database files. When nothing changed, the check takes about 0.2 seconds and does nothing else.
-- When something changed, it asks Apple Notes for its list of notes and fetches only the Apple Notes whose date, title or folder changed.
+- It never interrupts typing. Apple Notes can't take a key press while it answers another app, so Note Lantern asks it nothing until you stop typing, clicking and moving the pointer for the set number of seconds. A key press during a copy stops it before the next note, and the next pause finishes it.
+- Every 5 seconds it looks at the size and time of the Apple Notes database files. When nothing changed, it does nothing else.
+- When something changed, it reads the list of Apple Notes from the database file, read-only, without asking Apple Notes. Then it asks Apple Notes for only the notes whose date, title or folder changed, one note at a time.
 - It runs as a low-priority macOS background task. It never keeps the Mac awake and never wakes it.
 
 ## Safety
@@ -160,7 +161,7 @@ Two things to know:
 
 - **Apple Notes must stay open on the Mac.** It can sit hidden in the background. Edits made on your iPhone or iPad reach the Mac through iCloud only while Apple Notes runs there. `status` tells you when it is closed.
 - **The copy refreshes only while the Mac is awake.** After the Mac wakes, Apple Notes pulls your iPhone edits from iCloud, usually within a minute, and the next check copies them.
-- **It is a one-way copy.** To change an Apple Note, edit it in Apple Notes. Changes there reach the copy within one check.
+- **It is a one-way copy.** To change an Apple Note, edit it in Apple Notes. Changes there reach the copy at your next pause in typing.
 - **Mac only.** Apple Notes can only be read on a Mac. Other computers can read the copy over SSH.
 
 ## Note Lantern and memo
@@ -177,7 +178,7 @@ Two things to know:
 | Works over SSH with no app on the other computer | Also handles Apple Reminders |
 | Needs only the Python that ships with macOS | Needs Python 3.13 or newer |
 
-**They work well together.** If you also want to write or change Apple Notes from Terminal, use memo for that and Note Lantern for fast search. An edit made with memo reaches the Note Lantern copy within one check.
+**They work well together.** If you also want to write or change Apple Notes from Terminal, use memo for that and Note Lantern for fast search. An edit made with memo reaches the Note Lantern copy at your next pause in typing.
 
 ## Update
 

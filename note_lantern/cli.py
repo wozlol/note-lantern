@@ -36,6 +36,9 @@ DEFAULT_FOLDER = HOME / "apple-notes-copy"
 DEFAULT_EVERY = 15
 MIN_EVERY = 5
 MAX_EVERY = 3600
+# The background copy looks this often. A look reads only file times and the
+# time since the last key press, so it costs Notes nothing.
+TICK = 5
 
 # Folders a copy of every note must not go into, and why.
 CLOUD = "it would upload a copy of every note to a cloud service"
@@ -60,13 +63,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_setup = sub.add_parser("setup", help="Choose the folder and timing, copy every Apple Note, start the background copy.")
     p_setup.add_argument("--folder", type=Path, help="Where the copy goes. Default: %s." % _show(DEFAULT_FOLDER))
-    p_setup.add_argument("--every", type=int, help="Seconds between checks, %d to %d. Default: %d." % (MIN_EVERY, MAX_EVERY, DEFAULT_EVERY))
+    p_setup.add_argument("--every", type=int, help="Seconds with no typing before a copy, %d to %d. Default: %d." % (MIN_EVERY, MAX_EVERY, DEFAULT_EVERY))
     p_setup.add_argument("--yes", action="store_true", help="Ask no questions. Use the given or default values.")
     p_setup.add_argument("--any-folder", action="store_true", help="Allow a cloud, Desktop, Documents or git folder anyway.")
 
     sub.add_parser("status", help="Show whether the copy is up to date.")
     p_sync = sub.add_parser("sync", help="Copy changed Apple Notes once. The background copy runs this.")
     p_sync.add_argument("--full", action="store_true", help="Rewrite every note.")
+    p_sync.add_argument("--background", action="store_true", help="Wait for a pause in typing first. The background copy uses this.")
     sub.add_parser("stop", help="Stop the background copy and keep the copied Apple Notes.")
 
     args = parser.parse_args(argv)
@@ -82,7 +86,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if settings is None:
         print("Note Lantern is not set up yet. Run: %s setup" % _show(PROGRAM))
         return 1
-    result = sync(NotesApp(), Path(settings["folder"]), STATE, full=args.full)
+    # Background copies installed by 1.1 and older run plain "sync", so anything
+    # not started from a terminal waits for a pause in typing too.
+    background = args.background or not sys.stdin.isatty()
+    quiet = int(settings.get("every", DEFAULT_EVERY)) if background else 0
+    result = sync(NotesApp(), Path(settings["folder"]), STATE, full=args.full, quiet=quiet)
     if sys.stderr.isatty():
         print(result, file=sys.stderr)
     return 1 if result == "error" else 0
@@ -109,7 +117,7 @@ def setup(args) -> int:
 
     every = args.every or int(old.get("every", DEFAULT_EVERY))
     if interactive and not args.every:
-        answer = input("How many seconds between checks? Press Return for %d: " % every).strip()
+        answer = input("How many seconds with no typing before a copy? Press Return for %d: " % every).strip()
         if answer:
             try:
                 every = int(answer)
@@ -117,7 +125,7 @@ def setup(args) -> int:
                 print("Please type a whole number of seconds.")
                 return 1
     if not MIN_EVERY <= every <= MAX_EVERY:
-        print("Seconds between checks must be from %d to %d." % (MIN_EVERY, MAX_EVERY))
+        print("Seconds with no typing must be from %d to %d." % (MIN_EVERY, MAX_EVERY))
         return 1
 
     if not NotesApp().running():
@@ -141,9 +149,9 @@ def setup(args) -> int:
         print("Fix that, then run setup again.")
         return 1
 
-    install_agent(every)
+    install_agent()
     count = len(State.load(STATE).notes)
-    print("Done. %s Apple Notes copied. Note Lantern checks for changes every %d seconds." % (f"{count:,}", every))
+    print("Done. %s Apple Notes copied. Note Lantern copies changes after %d seconds with no typing." % (f"{count:,}", every))
     print("If macOS asks to let python3 control Notes, click Allow. That is the background copy.\n")
     print("Let a terminal AI read your Apple Notes by starting it in the copy folder:")
     for tool in ("claude", "codex", "gemini"):
@@ -170,14 +178,14 @@ def folder_problem(folder: Path, current: Optional[Path]) -> Optional[str]:
     return None
 
 
-def install_agent(every: int) -> None:
+def install_agent() -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     plist = {
         "Label": LABEL,
-        "ProgramArguments": [PYTHON, "-I", str(PROGRAM), "sync"],
-        "StartInterval": every,
-        "ThrottleInterval": MIN_EVERY,
+        "ProgramArguments": [PYTHON, "-I", str(PROGRAM), "sync", "--background"],
+        "StartInterval": TICK,
+        "ThrottleInterval": TICK,
         "RunAtLoad": True,
         "ProcessType": "Background",
         "LowPriorityIO": True,
@@ -222,7 +230,7 @@ def status() -> int:
     print("  Copy folder: %s" % _show(Path(settings["folder"])))
     print("  Apple Notes copied: %s" % f"{len(state.notes):,}")
     print("  Last copy: %s" % _ago(state.last_sync))
-    print("  Checks every %d seconds" % settings["every"])
+    print("  Copies after %d seconds with no typing" % settings["every"])
     print("  Log: %s" % _show(LOG))
     return 1 if problems else 0
 

@@ -1,5 +1,10 @@
 """Read Apple Notes through osascript without ever launching Notes.
 
+Every request blocks Notes while it answers, and Notes can't take typing
+meanwhile. So the note list comes from the database (notestore.py), requests
+wait until the user stops typing, and changed notes are fetched one at a time
+so typing can stop the copy between notes.
+
 Only bulk getters are fast: any single-note Apple event costs 0.25-1 s, and
 `whose` filters on notes time out and leave Notes busy for minutes. So the
 listing is one JXA call made of bulk getters, and bodies come from AppleScript
@@ -22,7 +27,8 @@ log = logging.getLogger("note_lantern")
 SCRIPTS = Path(__file__).parent / "scripts"
 RECORD_SEP = "\x1e"
 UNIT_SEP = "\x1f"
-RANGE_CHUNK = 100
+# Small ranges keep each request short (about 2 s), so a copy stops soon after typing starts.
+RANGE_CHUNK = 25
 # A gap of up to this many unchanged notes is cheaper to fetch through than to
 # split into another range call.
 RANGE_GAP = 10
@@ -58,7 +64,24 @@ class NotesApp:
     def running(self) -> bool:
         return subprocess.run(["pgrep", "-xq", "Notes"]).returncode == 0
 
+    def catalog(self) -> Listing:
+        """The note list from the database. Asks Notes nothing."""
+        from .notestore import read_listing
+        return read_listing()
+
+    def idle_seconds(self) -> float:
+        return idle_seconds()
+
+    def body(self, note_id: str) -> Optional[str]:
+        """One note's HTML body, or None if Notes can't give it now. About 0.1 to 0.8 s."""
+        try:
+            return _osascript([str(SCRIPTS / "body.applescript"), note_id])
+        except NotesError as exc:
+            log.warning("body of %s failed: %s", note_id, exc)
+            return None
+
     def listing(self) -> Listing:
+        """The note list from Notes, with each folder's note order. Blocks Notes about 2 s."""
         raw = json.loads(_osascript(["-l", "JavaScript", str(SCRIPTS / "listing.js")]))
         return parse_listing(raw)
 
@@ -159,6 +182,15 @@ def plan_ranges(listing: Listing, wanted: Iterable[str]) -> List[tuple]:
             if index is not None:
                 start = prev = index
     return ranges
+
+
+def idle_seconds() -> float:
+    """Seconds since the last key press, click or pointer move. Asks no app, needs no permission."""
+    out = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if '"HIDIdleTime"' in line:
+            return int(line.rsplit("=", 1)[1]) / 1e9
+    raise NotesError("can't read the time since the last key press")
 
 
 def _records(out: str):
